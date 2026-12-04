@@ -203,3 +203,55 @@ class DirectoryTest(unittest.TestCase):
         self.put([("mainnet", ACCOUNT, "Example", "private-screening", "unverified", "")])
         with self.assertRaisesRegex(ValueError, "unknown public source"):
             collect(source)
+
+    def test_companion_enrichment_projects_risk_flags_and_validator_hosting(self):
+        source = self.put([
+            ("mainnet", ACCOUNT, "Example Validator 1", "stellar", "first_party", ""),
+            ("mainnet", CONTRACT, "Example Pool", "project", "first_party", ""),
+        ])
+        header, r1, r2 = source.read_text(encoding="utf-8").splitlines()
+        source.write_text(f"{header},role\n{r1},validator\n{r2},\n", encoding="utf-8")
+        data_dir = self.root / "data"
+        data_dir.mkdir()
+        (data_dir / "projects.csv").write_text(
+            "network,id,name,category,domain,tags,logo,source,verification,reviewed_at\n"
+            "mainnet,example,Example Protocol,DeFi,example.org,amm|pool,,project,first_party,2026-12-04\n",
+            encoding="utf-8",
+        )
+        (data_dir / "memberships.csv").write_text(
+            "network,project_id,target_type,target_id,role,source,reviewed_at\n"
+            f"mainnet,example,address,{CONTRACT},AMM pool,project,2026-12-04\n",
+            encoding="utf-8",
+        )
+        (data_dir / "risk_flags.csv").write_text(
+            "network,target_type,target_id,type,severity,evidence,source,reviewed_at\n"
+            f"mainnet,address,{CONTRACT},scam,high,https://example.org/evidence,stellarchain,2026-12-04\n",
+            encoding="utf-8",
+        )
+        (data_dir / "validator_hosting.csv").write_text(
+            "network,address,organisation,home_domain,host,hosting_provider,country,source,reviewed_at\n"
+            f"mainnet,{ACCOUNT},Example Org,example.org,v1.example.org,,,stellar-rdap-geo,2026-12-04\n",
+            encoding="utf-8",
+        )
+        dist = self.root / "dist"
+        build(source, dist)
+        manifest = json.loads((dist / "manifest.json").read_bytes())["networks"]["mainnet"]
+        self.assertIn("projects", manifest)
+        self.assertEqual(manifest["projects"]["count"], 1)
+        projects = json.loads((dist / "mainnet/projects.json").read_bytes())
+        self.assertEqual(projects[0]["id"], "example")
+        self.assertEqual(projects[0]["members"][0]["id"], CONTRACT)
+        c_rec = json.loads((dist / f"mainnet/addresses/{CONTRACT}.json").read_bytes())
+        self.assertEqual(c_rec["project_id"], "example")
+        self.assertEqual(c_rec["risk_flags"][0]["type"], "scam")
+        v_rec = json.loads((dist / f"mainnet/addresses/{ACCOUNT}.json").read_bytes())
+        self.assertIsNone(v_rec["validator"]["hosting_provider"])
+        self.assertIsNone(v_rec["validator"]["country"])
+
+        (data_dir / "memberships.csv").write_text(
+            "network,project_id,target_type,target_id,role,source,reviewed_at\n"
+            "mainnet,example,address,GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF,Role,project,2026-12-04\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "dangling membership target"):
+            build(source, dist)

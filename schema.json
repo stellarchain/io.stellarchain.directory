@@ -7,10 +7,37 @@
     { "$ref": "#/$defs/address" },
     { "$ref": "#/$defs/asset" },
     { "$ref": "#/$defs/addresses" },
-    { "$ref": "#/$defs/assets" }
+    { "$ref": "#/$defs/assets" },
+    { "$ref": "#/$defs/project" },
+    { "$ref": "#/$defs/projects" }
   ],
   "$defs": {
     "network": { "enum": ["mainnet", "testnet", "futurenet"] },
+    "iso_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "risk_flag": {
+      "type": "object",
+      "required": ["type", "severity", "evidence", "source", "reviewed_at"],
+      "properties": {
+        "type": { "enum": ["scam", "phishing", "spam_issuer", "impersonation", "hack"] },
+        "severity": { "enum": ["low", "medium", "high", "critical"] },
+        "evidence": { "type": "string", "pattern": "^https://" },
+        "source": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "$ref": "#/$defs/iso_date" }
+      }
+    },
+    "validator_hosting": {
+      "type": "object",
+      "required": ["organisation", "home_domain", "host", "hosting_provider", "country", "source", "reviewed_at"],
+      "properties": {
+        "organisation": { "type": "string", "minLength": 1 },
+        "home_domain": { "type": "string", "minLength": 1 },
+        "host": { "type": "string", "minLength": 1 },
+        "hosting_provider": { "type": ["string", "null"] },
+        "country": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+        "source": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "$ref": "#/$defs/iso_date" }
+      }
+    },
     "record": {
       "type": "object",
       "required": ["network", "type", "source", "verification"],
@@ -19,7 +46,15 @@
         "label": { "type": "string", "minLength": 1, "maxLength": 120 },
         "type": { "type": "string" },
         "source": { "type": "string", "minLength": 1 },
-        "verification": { "type": "string", "minLength": 1 }
+        "verification": { "type": "string", "minLength": 1 },
+        "category": { "type": "string", "minLength": 1 },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "domain": { "type": "string", "minLength": 1 },
+        "logo": { "type": "string", "pattern": "^https://" },
+        "reviewed_at": { "$ref": "#/$defs/iso_date" },
+        "project_id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "project_role": { "type": "string", "minLength": 1 },
+        "risk_flags": { "type": "array", "items": { "$ref": "#/$defs/risk_flag" } }
       }
     },
     "address": {
@@ -28,10 +63,12 @@
       "properties": {
         "type": { "enum": ["account", "contract", "muxed_account", "muxed_contract"] },
         "address": { "type": "string", "pattern": "^([GC][A-Z2-7]{55}|[MW][A-Z2-7]{68})$" },
-        "role": { "const": "validator" }
+        "role": { "const": "validator" },
+        "validator": { "$ref": "#/$defs/validator_hosting" }
       },
       "dependentSchemas": {
-        "role": { "properties": { "type": { "const": "account" }, "address": { "pattern": "^G" } } }
+        "role": { "properties": { "type": { "const": "account" }, "address": { "pattern": "^G" } } },
+        "validator": { "required": ["role"], "properties": { "role": { "const": "validator" } } }
       }
     },
     "asset": {
@@ -50,6 +87,38 @@
     },
     "addresses": { "type": "array", "items": { "$ref": "#/$defs/address" } },
     "assets": { "type": "array", "items": { "$ref": "#/$defs/asset" } },
+    "project_member": {
+      "type": "object",
+      "required": ["type", "id", "kind", "role", "source", "verification", "reviewed_at"],
+      "properties": {
+        "type": { "enum": ["address", "asset"] },
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["account", "contract", "asset", "validator"] },
+        "label": { "type": ["string", "null"] },
+        "role": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "verification": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "$ref": "#/$defs/iso_date" }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["network", "id", "name", "category", "domain", "tags", "source", "verification", "reviewed_at", "members"],
+      "properties": {
+        "network": { "$ref": "#/$defs/network" },
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1 },
+        "domain": { "type": "string", "minLength": 1 },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "logo": { "type": "string", "pattern": "^https://" },
+        "source": { "type": "string", "minLength": 1 },
+        "verification": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "$ref": "#/$defs/iso_date" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/project_member" } }
+      }
+    },
+    "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } },
     "collection": {
       "type": "object",
       "required": ["count", "directory", "lookup", "bytes", "sha256"],
@@ -73,7 +142,10 @@
           "propertyNames": { "$ref": "#/$defs/network" },
           "additionalProperties": {
             "$ref": "#/$defs/collection",
-            "properties": { "assets": { "$ref": "#/$defs/collection" } }
+            "properties": {
+              "assets": { "$ref": "#/$defs/collection" },
+              "projects": { "$ref": "#/$defs/collection" }
+            }
           }
         }
       }

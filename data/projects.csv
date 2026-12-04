@@ -1,0 +1,30 @@
+network,id,name,category,domain,tags,logo,source,verification,reviewed_at
+mainnet,aquarius,Aquarius,DeFi,aqua.network,amm|liquidity|governance,,project,first_party,2026-12-04
+mainnet,soroswap,SoroSwap,DeFi,soroswap.finance,amm|dex|router,,project,first_party,2026-12-04
+mainnet,blend,Blend,DeFi,blend.capital,lending|money-market|backstop,,project,first_party,2026-12-04
+mainnet,defindex,Defindex,DeFi,defindex.io,vaults|yield|aggregator,,project,first_party,2026-12-04
+mainnet,comet,Comet,DeFi,comet.exchange,amm|weighted-pools,,project,first_party,2026-12-04
+mainnet,circle,Circle,Stablecoin,circle.com,usdc|eurc|cctp,,circle,first_party,2026-12-04
+mainnet,sdf,Stellar Development Foundation,Foundation,stellar.org,core|validators|ecosystem,,stellar,first_party,2026-12-04
+mainnet,spiko,Spiko,RWA,spiko.io,treasury|money-market|eu,,project,first_party,2026-12-04
+mainnet,axelar,Axelar,Bridge,axelar.network,cross-chain|bridge|gmp,,project,first_party,2026-12-04
+mainnet,centrifuge,Centrifuge,RWA,centrifuge.io,rwa|treasuries|credit,,project,first_party,2026-12-04
+mainnet,spectra,Spectra,DeFi,spectra.finance,yield|principal-tokens,,project,first_party,2026-12-04
+mainnet,franklin-templeton,Franklin Templeton,RWA,franklintempleton.com,benji|treasuries|validator,,issuer,first_party,2026-12-04
+mainnet,lobstr,LOBSTR,Wallet,lobstr.co,wallet|multisig|validator,,stellar,first_party,2026-12-04
+mainnet,moneygram,MoneyGram,Infrastructure,moneygram.com,remittance|ramp|validator,,stellar,first_party,2026-12-04
+mainnet,ultra-capital,Ultra Capital,DeFi,ultracapital.xyz,yield|wrapped-assets,,issuer,sep1_domain,2026-12-04
+mainnet,stronghold,Stronghold,Infrastructure,stronghold.co,payments|shx,,issuer,sep1_domain,2026-12-04
+mainnet,usdt0,USDT0,Bridge,usdt0.to,oft|layerzero|stablecoin,,stellar,first_party,2026-12-04
+mainnet,etherfuse,Etherfuse,RWA,etherfuse.com,stablebonds|cetes|ustry,,issuer,sep1_domain,2026-12-04
+mainnet,vnx,VNX,Stablecoin,vnx.io,vchf|veur|vgbp,,issuer,sep1_domain,2026-12-04
+mainnet,paxos,Paxos,Stablecoin,paxos.com,pyusd|stablecoin,,issuer,first_party,2026-12-04
+mainnet,ondo,Ondo Finance,RWA,ondo.finance,usdy|treasuries,,issuer,sep1_domain,2026-12-04
+mainnet,reflector,Reflector,Oracle,reflector.network,oracle|price-feeds|xrf,,issuer,sep1_domain,2026-12-04
+mainnet,pyth,Pyth Network,Oracle,pyth.network,oracle|price-feeds,,project,first_party,2026-12-04
+mainnet,blockdaemon,Blockdaemon,Validator,stellar.blockdaemon.com,tier-1|validator|infrastructure,,stellar,first_party,2026-12-04
+mainnet,obsrvr,Obsrvr,Validator,stellar.withobsrvr.com,tier-1|validator|infrastructure,,stellar,first_party,2026-12-04
+mainnet,range,Range,Validator,stellar.validator.range.org,tier-1|validator|security,,stellar,first_party,2026-12-04
+mainnet,public-node,Public Node,Validator,publicnode.org,tier-1|validator|community,,stellar,first_party,2026-12-04
+mainnet,creit,Creit,Validator,stellar.creit.tech,tier-1|validator,,stellar,first_party,2026-12-04
+mainnet,ylds,YLDS,Validator,ylds.com,tier-1|validator,,stellar,first_party,2026-12-04
