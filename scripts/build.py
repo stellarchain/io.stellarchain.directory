@@ -24,6 +24,10 @@ SOURCES = {
     "stellar-ledger", "stellar-registry", "stellarchain",
 }
 VERIFICATION = {"unverified", "first_party", "sep1_domain", "stellarchain_verified"}
+RISK_TYPES = {"scam", "phishing", "spam_issuer", "impersonation", "hack"}
+RISK_SEVERITIES = {"low", "medium", "high", "critical"}
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+PROJECT_ID_RE = re.compile(r"^[a-z0-9-]+$")
 MAX_ASSETS = 20_000
 MAX_ASSET_BYTES = 25 * 1024 * 1024
 HEADERS = """\
@@ -155,13 +159,208 @@ def release_commit(root):
     return commit
 
 
+def _read_csv_rows(path, expected_header):
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8-sig", newline="") as contents:
+        reader = csv.reader(contents, strict=True)
+        try:
+            header = next(reader, None)
+            if header != expected_header:
+                raise ValueError(f"expected header {','.join(expected_header)}")
+            rows = []
+            for row in reader:
+                if not row:
+                    continue
+                if len(row) != len(header):
+                    raise ValueError(f"expected {len(header)} columns")
+                rows.append((max(reader.line_num, 1), dict(zip(header, row))))
+            return rows
+        except (csv.Error, ValueError) as error:
+            raise ValueError(f"{path.name}:{max(reader.line_num, 1)}: {error}") from error
+
+
+def _validate_date(value, label="reviewed_at"):
+    if not ISO_DATE_RE.fullmatch(value):
+        raise ValueError(f"{label} must be YYYY-MM-DD")
+
+
+def enrich(records, data_dir):
+    """Merge curated projects, memberships, risk flags, and validator hosting when data/*.csv exist."""
+    projects_by_key = {}
+    projects_dir_exists = data_dir.is_dir()
+    if not projects_dir_exists:
+        return {}
+
+    for line_num, row in _read_csv_rows(
+        data_dir / "projects.csv",
+        ["network", "id", "name", "category", "domain", "tags", "logo", "source", "verification", "reviewed_at"],
+    ):
+        try:
+            net = row["network"]
+            pid = row["id"]
+            if net not in NETWORKS:
+                raise ValueError("expected mainnet, testnet, or futurenet")
+            if not PROJECT_ID_RE.fullmatch(pid):
+                raise ValueError(f"invalid project id {pid!r}")
+            validate_label(row["name"])
+            if not row["category"] or not row["domain"]:
+                raise ValueError("category and domain are required")
+            if row["source"] not in SOURCES or row["verification"] not in VERIFICATION:
+                raise ValueError("invalid source or verification")
+            if row["logo"] and not row["logo"].startswith("https://"):
+                raise ValueError("logo must be an https URL")
+            _validate_date(row["reviewed_at"])
+            key = (net, pid)
+            if key in projects_by_key:
+                raise ValueError(f"duplicate project {pid}")
+            entry = {
+                "network": net,
+                "id": pid,
+                "name": row["name"],
+                "category": row["category"],
+                "domain": row["domain"],
+                "tags": [t for t in row["tags"].split("|") if t],
+                "source": row["source"],
+                "verification": row["verification"],
+                "reviewed_at": row["reviewed_at"],
+                "members": [],
+            }
+            if row["logo"]:
+                entry["logo"] = row["logo"]
+            projects_by_key[key] = entry
+        except ValueError as err:
+            raise ValueError(f"projects.csv:{line_num}: {err}") from err
+
+    for line_num, row in _read_csv_rows(
+        data_dir / "memberships.csv",
+        ["network", "project_id", "target_type", "target_id", "role", "source", "reviewed_at"],
+    ):
+        try:
+            net = row["network"]
+            pid = row["project_id"]
+            ttype = row["target_type"]
+            tid = row["target_id"]
+            if (net, pid) not in projects_by_key:
+                raise ValueError(f"unknown project {net}/{pid}")
+            if ttype not in ("address", "asset"):
+                raise ValueError("target_type must be address or asset")
+            folder = "addresses" if ttype == "address" else "assets"
+            rec = records.get((net, folder, tid))
+            if rec is None:
+                raise ValueError(f"dangling membership target {net}/{ttype}/{tid}")
+            if not row["role"]:
+                raise ValueError("role is required")
+            if row["source"] not in SOURCES:
+                raise ValueError("unknown public source")
+            _validate_date(row["reviewed_at"])
+            proj = projects_by_key[(net, pid)]
+            kind = "asset" if ttype == "asset" else (
+                "validator" if rec.get("role") == "validator" else ("contract" if rec["type"].endswith("contract") else "account")
+            )
+            proj["members"].append({
+                "type": ttype,
+                "id": tid,
+                "kind": kind,
+                "label": rec.get("label"),
+                "role": row["role"],
+                "source": row["source"],
+                "verification": rec["verification"],
+                "reviewed_at": row["reviewed_at"],
+            })
+            rec["project_id"] = pid
+            rec["project_role"] = row["role"]
+            rec.setdefault("category", proj["category"])
+            if proj["tags"]:
+                rec.setdefault("tags", proj["tags"])
+            rec.setdefault("domain", proj["domain"])
+            if proj.get("logo"):
+                rec.setdefault("logo", proj["logo"])
+            rec.setdefault("reviewed_at", row["reviewed_at"])
+        except ValueError as err:
+            raise ValueError(f"memberships.csv:{line_num}: {err}") from err
+
+    for line_num, row in _read_csv_rows(
+        data_dir / "risk_flags.csv",
+        ["network", "target_type", "target_id", "type", "severity", "evidence", "source", "reviewed_at"],
+    ):
+        try:
+            net = row["network"]
+            ttype = row["target_type"]
+            tid = row["target_id"]
+            folder = "addresses" if ttype == "address" else ("assets" if ttype == "asset" else "")
+            if not folder:
+                raise ValueError("target_type must be address or asset")
+            rec = records.get((net, folder, tid))
+            if rec is None:
+                raise ValueError(f"dangling risk flag target {net}/{ttype}/{tid}")
+            if row["type"] not in RISK_TYPES or row["severity"] not in RISK_SEVERITIES:
+                raise ValueError("invalid risk type or severity")
+            if not row["evidence"].startswith("https://"):
+                raise ValueError("evidence must be an https URL")
+            if row["source"] not in SOURCES:
+                raise ValueError("unknown public source")
+            _validate_date(row["reviewed_at"])
+            rec.setdefault("risk_flags", []).append({
+                "type": row["type"],
+                "severity": row["severity"],
+                "evidence": row["evidence"],
+                "source": row["source"],
+                "reviewed_at": row["reviewed_at"],
+            })
+            rec.setdefault("reviewed_at", row["reviewed_at"])
+        except ValueError as err:
+            raise ValueError(f"risk_flags.csv:{line_num}: {err}") from err
+
+    for line_num, row in _read_csv_rows(
+        data_dir / "validator_hosting.csv",
+        ["network", "address", "organisation", "home_domain", "host", "hosting_provider", "country", "source", "reviewed_at"],
+    ):
+        try:
+            net = row["network"]
+            addr = row["address"]
+            rec = records.get((net, "addresses", addr))
+            if rec is None or rec.get("role") != "validator":
+                raise ValueError(f"target {net}/{addr} is not a validator address")
+            if not row["organisation"] or not row["home_domain"] or not row["host"]:
+                raise ValueError("organisation, home_domain, and host are required")
+            country = row["country"].strip() or None
+            if country is not None and not re.fullmatch(r"[A-Z]{2}", country):
+                raise ValueError("country must be ISO 3166-1 alpha-2 or empty")
+            if not row["source"]:
+                raise ValueError("source is required")
+            _validate_date(row["reviewed_at"])
+            rec["validator"] = {
+                "organisation": row["organisation"],
+                "home_domain": row["home_domain"],
+                "host": row["host"],
+                "hosting_provider": row["hosting_provider"].strip() or None,
+                "country": country,
+                "source": row["source"],
+                "reviewed_at": row["reviewed_at"],
+            }
+            rec.setdefault("reviewed_at", row["reviewed_at"])
+        except ValueError as err:
+            raise ValueError(f"validator_hosting.csv:{line_num}: {err}") from err
+
+    return projects_by_key
+
+
 def build(source, output_dir, *, commit=None):
     records = collect(source)
-    networks = defaultdict(lambda: {"addresses": [], "assets": []})
+    projects_by_key = enrich(records, source.parent / "data")
+    networks = defaultdict(lambda: {"addresses": [], "assets": [], "projects": []})
     for (network, folder, _), record in sorted(records.items()):
         networks[network][folder].append(record)
+    for (network, _pid), proj in sorted(projects_by_key.items()):
+        networks[network]["projects"].append(proj)
 
-    files = len(records) + sum(1 + bool(groups["assets"]) for groups in networks.values()) + 2
+    files = (
+        len(records)
+        + len(projects_by_key)
+        + sum(1 + bool(groups["assets"]) + bool(groups["projects"]) for groups in networks.values())
+        + 2
+    )
     if files > MAX_ASSETS:
         raise ValueError(f"{files:,} JSON files exceed the Cloudflare Free asset limit of {MAX_ASSETS:,}")
 
@@ -175,6 +374,8 @@ def build(source, output_dir, *, commit=None):
             summary = write_collection(network_dir, "addresses", "directory.json", "address", groups["addresses"])
             if groups["assets"]:
                 summary["assets"] = write_collection(network_dir, "assets", "assets.json", "id", groups["assets"])
+            if groups["projects"]:
+                summary["projects"] = write_collection(network_dir, "projects", "projects.json", "id", groups["projects"])
             manifest["networks"][network] = summary
 
         write_json(staging / "manifest.json", manifest)
